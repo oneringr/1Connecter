@@ -1,21 +1,8 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Gson reads generic field types and the original names in existing JSON files.
+-keepattributes Signature
+-keep,allowoptimization class top.onering.easyconnecter.model.Account { <fields>; }
+-keep,allowoptimization class top.onering.easyconnecter.data.ConfigRepository$PersistedLoginPreferences { <fields>; }
+-keep,allowoptimization class top.onering.easyconnecter.data.ConfigRepository$PersistedRecovery { <fields>; }
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
-
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Commons CSV references this static-analysis annotation without a runtime dependency.
+-dontwarn edu.umd.cs.findbugs.annotations.SuppressFBWarnings

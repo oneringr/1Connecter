@@ -10,6 +10,8 @@ import kotlinx.coroutines.sync.withLock
 import top.onering.easyconnecter.data.AccountStore
 import top.onering.easyconnecter.data.ConfigStore
 import top.onering.easyconnecter.data.EventLogger
+import top.onering.easyconnecter.data.NETWORK_ABNORMAL_LOG
+import top.onering.easyconnecter.data.NETWORK_NORMAL_LOG
 import top.onering.easyconnecter.model.Account
 import top.onering.easyconnecter.model.Campus
 import top.onering.easyconnecter.model.Carrier
@@ -64,9 +66,10 @@ class ConnectionCoordinator(
             recoveryAllowedAt = Long.MIN_VALUE
             consecutiveFailedAccounts = 0
             savePendingRecovery(null)
-            logRepository.add("✅ 网络正常")
+            logRepository.add(NETWORK_NORMAL_LOG)
             return ConnectionOutcome.Connected(null, null, alreadyConnected = true)
         }
+        logRepository.add(NETWORK_ABNORMAL_LOG)
 
         val accounts = accountRepository.accounts.value
         if (accounts.isEmpty()) return ConnectionOutcome.NoAccounts

@@ -17,6 +17,7 @@ import java.io.InputStream
 import java.io.OutputStream
 
 class AccountRepository(context: Context) : AccountStore {
+    private val accountListType = TypeToken.getParameterized(List::class.java, Account::class.java).type
     private val gson = Gson()
     private val accountsFile = File(context.filesDir, "accounts.json")
     private val parser = CsvAccountParser()
@@ -52,9 +53,8 @@ class AccountRepository(context: Context) : AccountStore {
 
     private fun readAccounts(): List<Account> {
         if (!accountsFile.exists() || accountsFile.length() == 0L) return emptyList()
-        val type = object : TypeToken<List<Account>>() {}.type
         return try {
-            gson.fromJson<List<Account>>(accountsFile.readText(), type)
+            accountsFile.bufferedReader().use { gson.fromJson<List<Account>>(it, accountListType) }
                 ?.filter { it.studentId.isNotBlank() }
                 .orEmpty()
         } catch (_: Exception) {

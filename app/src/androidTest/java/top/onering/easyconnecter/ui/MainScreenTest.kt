@@ -37,6 +37,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import top.onering.easyconnecter.MainUiState
+import top.onering.easyconnecter.data.LogRepository
+import top.onering.easyconnecter.data.NETWORK_ABNORMAL_LOG
+import top.onering.easyconnecter.data.NETWORK_NORMAL_LOG
 import top.onering.easyconnecter.data.ReleaseCheckResult
 import top.onering.easyconnecter.model.Account
 import top.onering.easyconnecter.model.Campus
@@ -90,6 +93,8 @@ class MainScreenTest {
                     onExportCsv = { csvExportRequests++ },
                     onToggleKeepAlive = { state = state.copy(keepAlive = it) },
                     onToggleAutoScroll = { state = state.copy(autoScrollLogs = it) },
+                    onSetClockMode = { state = state.copy(clockModeEnabled = it) },
+                    onCheckClockConnection = {},
                     onShowAccounts = { state = state.copy(showAccountManager = true) },
                     onDismissAccounts = { state = state.copy(showAccountManager = false) },
                     onDeleteAccount = { deletedAccountIndices += it },
@@ -426,6 +431,57 @@ class MainScreenTest {
     private fun openPage(page: String) {
         composeRule.onNodeWithTag("nav_$page").assertIsEnabled().performClick()
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun clockOpensAfterThreeConsecutiveNormalLogsAndExitsAfterThreeNewFailures() {
+        val logs = LogRepository()
+        fun addLogs(vararg messages: String) = composeRule.runOnIdle {
+            messages.forEach(logs::add)
+            state = state.copy(logSnapshot = logs.state.value)
+        }
+
+        openPage("settings")
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("clock_mode_switch"))
+        composeRule.onNodeWithTag("clock_mode_switch").assertIsOff().performClick().assertIsOn()
+        addLogs(NETWORK_NORMAL_LOG, NETWORK_NORMAL_LOG, NETWORK_NORMAL_LOG)
+        composeRule.onNodeWithTag("clock_screen").assertDoesNotExist()
+
+        openPage("logs")
+        addLogs(NETWORK_NORMAL_LOG, NETWORK_NORMAL_LOG)
+        composeRule.onNodeWithTag("clock_screen").assertDoesNotExist()
+        addLogs(NETWORK_ABNORMAL_LOG, NETWORK_NORMAL_LOG, NETWORK_NORMAL_LOG)
+        composeRule.onNodeWithTag("clock_screen").assertDoesNotExist()
+        addLogs(NETWORK_NORMAL_LOG)
+        composeRule.onNodeWithTag("clock_screen").assertIsDisplayed()
+
+        addLogs(NETWORK_ABNORMAL_LOG, "开始恢复连接", NETWORK_NORMAL_LOG)
+        composeRule.onNodeWithTag("clock_screen").assertIsDisplayed()
+        addLogs(NETWORK_ABNORMAL_LOG)
+        composeRule.onNodeWithTag("clock_screen").assertIsDisplayed()
+        addLogs(NETWORK_ABNORMAL_LOG, "开始恢复连接", NETWORK_NORMAL_LOG)
+        composeRule.onNodeWithTag("clock_screen").assertDoesNotExist()
+        composeRule.onNodeWithTag("logs_list").assertIsDisplayed()
+        addLogs(NETWORK_NORMAL_LOG, NETWORK_NORMAL_LOG)
+        composeRule.onNodeWithTag("clock_screen").assertDoesNotExist()
+        addLogs(NETWORK_NORMAL_LOG)
+        composeRule.onNodeWithTag("clock_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun clockCanBeOpenedAndClosedManuallyWithAutomaticEntryDisabled() {
+        val logs = LogRepository()
+        openPage("logs")
+        composeRule.runOnIdle {
+            repeat(3) { logs.add(NETWORK_NORMAL_LOG) }
+            state = state.copy(logSnapshot = logs.state.value)
+        }
+        composeRule.onNodeWithTag("clock_screen").assertDoesNotExist()
+        composeRule.onNodeWithTag("open_clock").performClick()
+        composeRule.onNodeWithTag("clock_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_logs").assertDoesNotExist()
+        composeRule.onNodeWithTag("clock_screen").performClick()
+        composeRule.onNodeWithTag("logs_list").assertIsDisplayed()
     }
 
     private fun clickAction(page: String, tag: String) {

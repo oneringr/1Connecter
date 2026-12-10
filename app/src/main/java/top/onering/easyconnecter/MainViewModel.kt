@@ -22,6 +22,8 @@ import top.onering.easyconnecter.data.RuntimeStatus
 import top.onering.easyconnecter.data.ReleaseChecker
 import top.onering.easyconnecter.data.ReleaseCheckResult
 import top.onering.easyconnecter.data.ConnectionPhase
+import top.onering.easyconnecter.data.LogSnapshot
+import top.onering.easyconnecter.data.NETWORK_ABNORMAL_LOG
 import top.onering.easyconnecter.data.toRuntimeStatus
 import top.onering.easyconnecter.model.Account
 import top.onering.easyconnecter.model.Campus
@@ -32,11 +34,12 @@ import top.onering.easyconnecter.service.KeepAliveService
 
 data class MainUiState(
     val accounts: List<Account> = emptyList(),
-    val logs: List<String> = emptyList(),
+    val logSnapshot: LogSnapshot = LogSnapshot(),
     val currentIndex: Int = 0,
     val campus: Campus = Campus.CHENGBEI,
     val keepAlive: Boolean = false,
     val autoCloseEnabled: Boolean = true,
+    val clockModeEnabled: Boolean = false,
     val showOnboarding: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val autoScrollLogs: Boolean = true,
@@ -63,11 +66,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(
         MainUiState(
             accounts = container.accounts.accounts.value,
-            logs = container.logs.logs.value,
+            logSnapshot = container.logs.state.value,
             currentIndex = container.config.currentIndex.value,
             campus = container.config.campus.value,
             keepAlive = container.config.keepAlive.value,
             autoCloseEnabled = container.config.autoCloseEnabled.value,
+            clockModeEnabled = container.config.clockModeEnabled.value,
             showOnboarding = !container.config.onboardingCompleted.value,
             themeMode = container.config.themeMode.value,
             runtimeStatus = container.runtime.status.value
@@ -205,6 +209,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoScrollLogs(enabled: Boolean) {
         autoClose = false
         _uiState.update { it.copy(autoScrollLogs = enabled) }
+    }
+
+    fun setClockMode(enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                container.config.setClockMode(enabled)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                reportOperationFailure("保存时钟设置", error)
+            }
+        }
+    }
+
+    suspend fun checkClockConnection() {
+        if (!container.network.isInternetConnected() && !container.runtime.status.value.serviceRunning) {
+            container.logs.add(NETWORK_ABNORMAL_LOG)
+        }
     }
 
     fun selectInitialCampus(campus: Campus) {
@@ -517,7 +539,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            container.logs.logs.collect { logs -> _uiState.update { it.copy(logs = logs) } }
+            container.logs.state.collect { logSnapshot -> _uiState.update { it.copy(logSnapshot = logSnapshot) } }
         }
         viewModelScope.launch {
             container.config.currentIndex.collect { index -> _uiState.update { it.copy(currentIndex = index) } }
@@ -530,6 +552,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             container.config.autoCloseEnabled.collect { enabled -> _uiState.update { it.copy(autoCloseEnabled = enabled) } }
+        }
+        viewModelScope.launch {
+            container.config.clockModeEnabled.collect { enabled -> _uiState.update { it.copy(clockModeEnabled = enabled) } }
         }
         viewModelScope.launch {
             container.config.onboardingCompleted.collect { completed -> _uiState.update { it.copy(showOnboarding = !completed) } }

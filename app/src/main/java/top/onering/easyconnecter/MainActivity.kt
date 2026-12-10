@@ -16,10 +16,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.onering.easyconnecter.ui.MainScreen
 import top.onering.easyconnecter.data.PROJECT_URL
 import top.onering.easyconnecter.ui.theme._1ConnecterTheme
@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val viewModel = mainViewModel
-            val state by viewModel.uiState.collectAsState()
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
             _1ConnecterTheme(themeMode = state.themeMode) {
                 val palette = LocalConnectorPalette.current
                 val barColor = palette.background.toArgb()
@@ -134,6 +134,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onToggleAutoScroll = viewModel::setAutoScrollLogs,
                     onSetAutoClose = viewModel::setAutoClose,
+                    onSetClockMode = viewModel::setClockMode,
+                    onCheckClockConnection = viewModel::checkClockConnection,
                     onCompleteOnboarding = viewModel::completeOnboarding,
                     onOpenProject = { openWebPage(PROJECT_URL) },
                     onCheckForUpdate = viewModel::checkForUpdate,

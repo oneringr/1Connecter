@@ -1,5 +1,11 @@
 # 项目约定
 
+## 模块路径
+
+- `app/src/main/java/top/onering/easyconnecter/` 是应用源码。`ui/` 放 Compose 界面，`ui/ClockScreen.kt` 放全屏时钟。
+- `data/` 保存账号、设置和日志。`domain/` 处理连接与恢复，`network/` 访问网关，`service/` 运行前台服务。
+- `app/src/test/` 放 JVM 测试。`app/src/androidTest/` 放 Android 界面和实机测试。
+
 ## 签名、提交与发布
 
 - Android 发布包使用 `D:\存档\安卓开发` 目录中的签名文件和配置。签名材料保留在仓库外，不提交密钥或密码。

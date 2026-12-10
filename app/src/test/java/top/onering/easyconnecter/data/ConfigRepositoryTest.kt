@@ -22,6 +22,19 @@ class ConfigRepositoryTest {
     }
 
     @Test
+    fun clockModeDefaultsToOffAndRemembersChanges() = runTest {
+        val config = ConfigRepository(temporaryFolder.root)
+        assertFalse(config.clockModeEnabled.value)
+
+        config.setClockMode(true)
+        val reloaded = ConfigRepository(temporaryFolder.root)
+        assertTrue(reloaded.clockModeEnabled.value)
+
+        reloaded.setClockMode(false)
+        assertFalse(ConfigRepository(temporaryFolder.root).clockModeEnabled.value)
+    }
+
+    @Test
     fun remembersEnabledServiceModeAfterRepositoryRecreation() = runTest {
         val config = ConfigRepository(temporaryFolder.root)
 

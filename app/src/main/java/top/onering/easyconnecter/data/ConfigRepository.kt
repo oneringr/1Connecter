@@ -29,6 +29,7 @@ class ConfigRepository internal constructor(directory: File, hasExistingAccounts
     private val loginPreferencesFile = File(directory, "login_preferences.json")
     private val pendingRecoveryFile = File(directory, "pending_recovery.json")
     private val autoCloseFile = File(directory, "auto_close_config.txt")
+    private val clockModeFile = File(directory, "clock_mode_config.txt")
     private val onboardingCompletedFile = File(directory, "onboarding_completed.txt")
     private val themeModeFile = File(directory, "theme_mode_config.txt")
     private val mutex = Mutex()
@@ -37,6 +38,7 @@ class ConfigRepository internal constructor(directory: File, hasExistingAccounts
     private val _campus = MutableStateFlow(Campus.fromStored(readText(campusFile)))
     private val _keepAlive = MutableStateFlow(readText(keepAliveFile)?.toBooleanStrictOrNull() ?: false)
     private val _autoCloseEnabled = MutableStateFlow(readText(autoCloseFile)?.toBooleanStrictOrNull() ?: true)
+    private val _clockModeEnabled = MutableStateFlow(readText(clockModeFile)?.toBooleanStrictOrNull() ?: false)
     private val _onboardingCompleted = MutableStateFlow(
         readText(onboardingCompletedFile)?.toBooleanStrictOrNull()
             ?: (!onboardingCompletedFile.exists() && hasExistingAccounts)
@@ -51,12 +53,18 @@ class ConfigRepository internal constructor(directory: File, hasExistingAccounts
     override val campus: StateFlow<Campus> = _campus.asStateFlow()
     override val keepAlive: StateFlow<Boolean> = _keepAlive.asStateFlow()
     val autoCloseEnabled: StateFlow<Boolean> = _autoCloseEnabled.asStateFlow()
+    val clockModeEnabled: StateFlow<Boolean> = _clockModeEnabled.asStateFlow()
     val onboardingCompleted: StateFlow<Boolean> = _onboardingCompleted.asStateFlow()
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
     suspend fun setAutoClose(enabled: Boolean) = mutex.withLock {
         withContext(Dispatchers.IO) { autoCloseFile.writeText(enabled.toString()) }
         _autoCloseEnabled.value = enabled
+    }
+
+    suspend fun setClockMode(enabled: Boolean) = mutex.withLock {
+        withContext(Dispatchers.IO) { clockModeFile.writeText(enabled.toString()) }
+        _clockModeEnabled.value = enabled
     }
 
     // Persist the migration decision before importing accounts or starting any connection work.

@@ -34,9 +34,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,6 +52,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -58,6 +61,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nl.dionsegijn.konfetti.compose.KonfettiView
 import nl.dionsegijn.konfetti.core.Party
@@ -109,6 +117,8 @@ fun MainScreen(
     onDismissRestartAfterLogout: () -> Unit,
     onExportLogs: () -> Unit,
     onSetAutoClose: (Boolean) -> Unit,
+    onSetClockMode: (Boolean) -> Unit,
+    onCheckClockConnection: suspend () -> Unit,
     onCompleteOnboarding: (Campus, Boolean) -> Unit,
     onOpenProject: () -> Unit,
     onCheckForUpdate: () -> Unit,
@@ -135,6 +145,50 @@ fun MainScreen(
         rememberTopAppBarState(), rememberTopAppBarState(),
         rememberTopAppBarState(), rememberTopAppBarState(),
     )
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateAsState()
+    val canAutoEnterClock = page == MainPage.LOGS && state.clockModeEnabled &&
+        lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val logSnapshot = state.logSnapshot
+    var autoEntryAfter by remember(canAutoEnterClock) { mutableLongStateOf(logSnapshot.sequence) }
+    var failuresAtClockEntry by remember { mutableStateOf<Long?>(null) }
+    if (lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && (canAutoEnterClock || failuresAtClockEntry != null)) {
+        // The usual screen timeout can be shorter than the three service checks.
+        val view = LocalView.current
+        DisposableEffect(view) {
+            val previous = view.keepScreenOn
+            view.keepScreenOn = true
+            onDispose { view.keepScreenOn = previous }
+        }
+    }
+    fun closeClock() {
+        autoEntryAfter = logSnapshot.sequence
+        failuresAtClockEntry = null
+    }
+    LaunchedEffect(canAutoEnterClock, logSnapshot.sequence, failuresAtClockEntry) {
+        val failuresAtEntry = failuresAtClockEntry
+        if (failuresAtEntry != null) {
+            if (logSnapshot.networkFailureCount - failuresAtEntry >= 3) closeClock()
+        } else if (canAutoEnterClock && logSnapshot.consecutiveNormalChecks >= 3 &&
+            logSnapshot.sequence - autoEntryAfter >= 3
+        ) {
+            failuresAtClockEntry = logSnapshot.networkFailureCount
+        }
+    }
+    if (failuresAtClockEntry != null) {
+        if (!state.runtimeStatus.serviceRunning) {
+            LaunchedEffect(lifecycle) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    while (true) {
+                        onCheckClockConnection()
+                        delay(15_000)
+                    }
+                }
+            }
+        }
+        ClockScreen(onExit = ::closeClock)
+        return
+    }
     val scrollBehaviors = appBarStates.map { MiuixScrollBehavior(it) }
     val scrollBehavior = scrollBehaviors[page.ordinal]
     val palette = LocalConnectorPalette.current
@@ -253,12 +307,14 @@ fun MainScreen(
                         state, logsList, pageModifier, contentPadding,
                         onToggleAutoScroll = { onUserInteraction(); onToggleAutoScroll(it) },
                         onExportLogs = interacted(onExportLogs),
+                        onOpenClock = interacted { failuresAtClockEntry = logSnapshot.networkFailureCount },
                         onUserInteraction = onUserInteraction,
                     )
                     MainPage.SETTINGS -> SettingsPage(
                         state, settingsList, pageModifier, contentPadding,
                         onToggleKeepAlive = { onUserInteraction(); onToggleKeepAlive(it) },
                         onSetAutoClose = { onUserInteraction(); onSetAutoClose(it) },
+                        onSetClockMode = { onUserInteraction(); onSetClockMode(it) },
                         onSetThemeMode = { onUserInteraction(); onSetThemeMode(it) },
                         onShowCampusDialog = interacted(onShowCampusDialog),
                         onShowLogout = interacted(onShowLogout),
@@ -410,13 +466,15 @@ private fun HomePage(
 @Composable
 private fun LogsPage(
     state: MainUiState, listState: LazyListState, modifier: Modifier, contentPadding: PaddingValues,
-    onToggleAutoScroll: (Boolean) -> Unit, onExportLogs: () -> Unit, onUserInteraction: () -> Unit,
+    onToggleAutoScroll: (Boolean) -> Unit, onExportLogs: () -> Unit, onOpenClock: () -> Unit,
+    onUserInteraction: () -> Unit,
 ) {
     val palette = LocalConnectorPalette.current
     val scope = rememberCoroutineScope()
+    val logs = state.logSnapshot.entries
     // Include content identity: repository retains 1,000 entries, so size eventually stops changing.
-    LaunchedEffect(state.logs, state.autoScrollLogs) {
-        if (state.autoScrollLogs && state.logs.isNotEmpty()) listState.animateScrollToItem(state.logs.lastIndex)
+    LaunchedEffect(state.logSnapshot.sequence, state.autoScrollLogs) {
+        if (state.autoScrollLogs && logs.isNotEmpty()) listState.animateScrollToItem(logs.lastIndex)
     }
     Column(modifier.padding(contentPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Panel {
@@ -427,15 +485,16 @@ private fun LogsPage(
                     modifier = Modifier.testTag("export_logs")) { Text("导出日志") }
                 Button(onClick = {
                     onUserInteraction()
-                    scope.launch { listState.animateScrollToItem(state.logs.lastIndex) }
-                }, enabled = state.logs.isNotEmpty(), modifier = Modifier.testTag("scroll_to_bottom")) {
+                    scope.launch { listState.animateScrollToItem(logs.lastIndex) }
+                }, enabled = logs.isNotEmpty(), modifier = Modifier.testTag("scroll_to_bottom")) {
                     Text("滚动到底部")
                 }
+                Button(onClick = onOpenClock, modifier = Modifier.testTag("open_clock")) { Text("打开时钟") }
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("logs_list"), listState,
             contentPadding = PaddingValues(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (state.logs.isEmpty()) {
+            if (logs.isEmpty()) {
                 item(key = "emptyLogs") {
                     Panel {
                         Text("还没有运行日志", color = palette.ink, fontWeight = FontWeight.SemiBold)
@@ -443,7 +502,7 @@ private fun LogsPage(
                     }
                 }
             } else {
-                itemsIndexed(state.logs) { _, log ->
+                itemsIndexed(logs) { _, log ->
                     Text(log, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
                         color = palette.ink, fontSize = 13.sp, lineHeight = 21.sp)
                 }
@@ -457,6 +516,7 @@ private fun LogsPage(
 private fun SettingsPage(
     state: MainUiState, listState: LazyListState, modifier: Modifier, contentPadding: PaddingValues,
     onToggleKeepAlive: (Boolean) -> Unit, onSetAutoClose: (Boolean) -> Unit,
+    onSetClockMode: (Boolean) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit, onShowCampusDialog: () -> Unit,
     onShowLogout: () -> Unit, onShowAbout: () -> Unit,
 ) {
@@ -493,6 +553,8 @@ private fun SettingsPage(
                         }
                     }
                 }
+                ToggleRow("时钟模式", "日志页连续三次网络正常后自动打开", state.clockModeEnabled,
+                    tag = "clock_mode_switch", onCheckedChange = onSetClockMode)
             }
         }
         item(key = "about") {
